@@ -57,9 +57,9 @@ def sub_all(path, pairs):
 
 # 1. Icons: the installer/window icon in every format, and the in-app logos.
 DI = f'{OUT}/desktop'
-for base in ['nuvio-app-icon-transparent', 'app-icon-original-transparent']:
-    for ext, src in [('icns', 'app.icns'), ('ico', 'app.ico'), ('png', 'icon-512.png')]:
-        dst = f'{ICONS}/{base}.{ext}'
+# Upstream ships one icon set per accent colour (app-icon-<colour>-transparent); every one gets ours.
+for ext, src in [('icns', 'app.icns'), ('ico', 'app.ico'), ('png', 'icon-512.png')]:
+    for dst in sorted(glob.glob(f'{ICONS}/*-transparent.{ext}')):
         if open(dst, 'rb').read() != open(f'{DI}/{src}', 'rb').read():
             shutil.copyfile(f'{DI}/{src}', dst)
             changed.append(os.path.relpath(dst, ROOT))
@@ -148,13 +148,29 @@ def drop_row(path, handler, label):
         changed.append(os.path.relpath(path, ROOT))
 
 
+def drop_page_row(path, page, label):
+    """Remove the SettingsPageRow for `page` (and the divider after it)."""
+    s = open(path, encoding='utf8').read()
+    marker = f'// Fusion Pass: {label} row removed'
+    pat = re.compile(r'\n([ ]*)SettingsPageRow\(\n\1    page = SettingsPage\.' + page + r',\n(?:\1    .*\n)*?\1\)\n(?:\1SettingsGroupDivider\(isTablet = isTablet\)\n)?')
+    n, c = pat.subn(lambda m: '\n' + m.group(1) + marker + '\n', s)
+    if not c and marker not in s:
+        sys.exit(f'rebrand: settings row {page} not found in {path} (upstream changed; update rebrand.py)')
+    if n != s:
+        open(path, 'w', encoding='utf8').write(n)
+        changed.append(os.path.relpath(path, ROOT))
+
+
 SR = f'{K}/features/settings/SettingsRootPage.kt'
-drop_row(SR, 'onContentDiscoveryClick', 'content discovery')
-drop_row(SR, 'onIntegrationsClick', 'integrations')
-drop_row(SR, 'onTrackingClick', 'tracking services')
+drop_page_row(SR, 'ContentDiscovery', 'content discovery')
+# The Services group holds only Integrations and Tracking, so the whole group goes.
+NO_SERVICES = 'SettingsCategory.entries.filter { it != SettingsCategory.Services }'
+edit(SR, [('    SettingsCategory.entries.filter { category == null || it == category }.forEach { group ->',
+           f'    {NO_SERVICES}.filter {{ category == null || it == category }}.forEach {{ group ->')])
+edit(f'{K}/features/settings/SettingsScreen.kt', [('SettingsCategory.entries.forEach { category ->', f'{NO_SERVICES}.forEach {{ category ->')])
 
 # 6. Our own links.
-edit(f'{K}/features/settings/SettingsRootPage.kt', [('"https://nuvio.tv/privacy-policy"', '"https://fusionpass.shop/privacy"')])
+edit(f'{K}/features/settings/AboutSettingsPage.kt', [('"https://nuvio.tv/privacy-policy"', '"https://fusionpass.shop/privacy"')])
 edit(f'{K}/features/auth/AuthScreen.kt', [('"https://nuvio.tv/terms"', '"https://fusionpass.shop/terms"')])
 edit(f'{K}/core/auth/DeviceLinkAuthRepository.kt', [('"https://nuvio.tv/link"', '"https://sync.fusionpass.shop/link"')])
 
@@ -225,7 +241,7 @@ internal val PlayerScreenRuntime.fpIsAnime: Boolean
 if not os.path.exists(f'{PL}/FusionPassAnimeAudio.kt') or open(f'{PL}/FusionPassAnimeAudio.kt', encoding='utf8').read() != FP_ANIME:
     open(f'{PL}/FusionPassAnimeAudio.kt', 'w', encoding='utf8').write(FP_ANIME)
     changed.append('features/player/FusionPassAnimeAudio.kt')
-edit(f'{K}/features/settings/PlaybackSettingsPage.kt', [
+edit(f'{K}/features/settings/PlaybackAudioSettings.kt', [
     ('                        AudioLanguageOption.DEFAULT -> stringResource(Res.string.settings_playback_option_default)\n',
      '                        AudioLanguageOption.FP_AUTO -> AudioLanguageOption.FP_AUTO_LABEL // Fusion Pass\n                        AudioLanguageOption.DEFAULT -> stringResource(Res.string.settings_playback_option_default)\n'),
     ('            options = listOf(\n                LanguageSelectionOption(AudioLanguageOption.DEFAULT, stringResource(Res.string.settings_playback_option_default)),\n                LanguageSelectionOption(AudioLanguageOption.DEVICE,',
@@ -255,6 +271,35 @@ edit(f'{K}/features/library/LibraryScreen.kt', [
     ('private fun LibrarySourceSwitch(\n    selectedMode: LibraryViewMode,\n    showServers: Boolean,\n    onModeSelected: (LibraryViewMode) -> Unit,\n    modifier: Modifier = Modifier,\n) {\n',
      'private fun LibrarySourceSwitch(\n    selectedMode: LibraryViewMode,\n    showServers: Boolean,\n    onModeSelected: (LibraryViewMode) -> Unit,\n    modifier: Modifier = Modifier,\n) {\n    if (true) return // Fusion Pass: no cloud library (debrid accounts) or media servers\n'),
 ])
+
+# Stream status lines a customer sees during playback name the debrid service, in every language;
+# English everywhere is better than naming it.
+PLAIN = {'debrid_resolving_stream': 'Preparing stream', 'debrid_not_cached': 'This source is not ready yet. Try another one.'}
+for path in glob.glob(f'{CR}/values*/strings.xml'):
+    s = open(path, encoding='utf8').read()
+    n = s
+    for key, text in PLAIN.items():
+        n = re.sub(r'(<string name="' + key + r'">)[^<]*(</string>)', lambda m: m.group(1) + text + m.group(2), n)
+    if n != s:
+        open(path, 'w', encoding='utf8').write(n)
+        changed.append(os.path.relpath(path, ROOT))
+
+# Addon-install deep links do nothing: the pass manages the addons (code review 2026-09-29, report 22 F4).
+def stub_addon_install(path):
+    s = open(path, encoding='utf8').read()
+    marker = '// Fusion Pass: addons are managed by the pass'
+    if marker in s:
+        return
+    pat = re.compile(r'(\n([ ]*)is AppDeepLink\.AddonInstall -> \{\n)(?:\2    .*\n|\n)*?(\2    AppDeepLinkRepository\.markConsumed\(deepLink\)\n\2\})')
+    n, c = pat.subn(lambda m: m.group(1) + m.group(2) + '    ' + marker + '; a stremio:// or nuvio://<host> link\n'
+                    + m.group(2) + '    // must not install one or open the hidden addon settings (review 22 F4).\n' + m.group(3), s, count=1)
+    if not c:
+        sys.exit(f'rebrand: AddonInstall deep link handler not found in {path} (upstream changed; update rebrand.py)')
+    open(path, 'w', encoding='utf8').write(n)
+    changed.append(os.path.relpath(path, ROOT))
+
+
+stub_addon_install(f'{K}/MainAppContent.kt')
 
 # 12. Linux (owner 2026-09-29): DEB, RPM and AppImage under our name; no Flatpak (sandboxed, cannot
 #     self-update, and its AppStream file is all upstream branding). jpackage installs to

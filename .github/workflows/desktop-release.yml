@@ -64,6 +64,7 @@ jobs:
         env:
           VERSION_FILE: composeApp/Configuration/DesktopVersion.properties
           VERSION_KEY: VERSION_NAME
+          VERSION_BUILD_KEY: VERSION_CODE
           VERSION_FIRST_PARENT: "true"
           FP_REV: ${{ inputs.fp_rev }}
         run: | # Fusion Pass: -fp<rev> on the version
@@ -189,11 +190,14 @@ jobs:
           MACOS_ARCH: ${{ matrix.arch }}
         run: git lfs pull --include="composeApp/src/desktopMain/native/macos/runtime/${MACOS_ARCH}/**" --exclude=""
 
+      - name: Check bundled macOS player
+        run: python3 scripts/check-macos-libmpv.py "composeApp/src/desktopMain/native/macos/runtime/${{ matrix.arch }}"
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -408,7 +412,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -603,7 +607,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -737,7 +741,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -820,7 +824,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -905,7 +909,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
